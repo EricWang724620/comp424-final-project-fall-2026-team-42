@@ -1,8 +1,8 @@
 """Student agent: edit ONLY this file."""
 from agents.agent import Agent
 from store import register_agent
-from helpers import (Move, get_valid_moves, execute_move, check_winner,
-                     check_endgame, random_move, copy_state, top_view, LINES, state_key, has_line)
+from helpers import (Move, get_valid_moves, execute_move,
+                     check_endgame, random_move, copy_state, LINES, state_key, has_line)
 from constants import *
 from collections import OrderedDict
 import numpy as np
@@ -27,8 +27,48 @@ class StudentAgent(Agent):
         #64 MiB budget  that leaves a lot of room within the overall limit
         self.cache_budget_bytes = 64 * 1024 * 1024
         self.cache_entry_bytes = 0
+
+    # own version of helper functions
+    def top_view_fast(self, board):
+        owners = np.zeros((4, 4), dtype=np.int8)
+        sizes = np.full((4, 4), -1, dtype=np.int8)
+
+        for r in range(4):
+            for c in range(4):
+
+                if board[r, c, 0] == 3: # Obstacle
+                    owners[r, c] = 3
+                    sizes[r, c] = -1
+                    continue
+
+                if board[r, c, 2] != 0:
+                    owners[r, c] = board[r, c, 2]
+                    sizes[r, c] = 2
+                elif board[r, c, 1] != 0:
+                    owners[r, c] = board[r, c, 1]
+                    sizes[r, c] = 1
+                elif board[r, c, 0] != 0:
+                    owners[r, c] = board[r, c, 0]
+                    sizes[r, c] = 0
+
+        return owners, sizes
+    def check_winner_fast(self, board, last_mover):
+        owners, _ = self.top_view_fast(board)
+        opponent = 3 - last_mover
+
+        # Opponent first (uncovering rule)
+        for line in LINES[WIN_LENGTH]:
+            if all(owners[r, c] == opponent for r, c in line):
+                return opponent
+
+        # Then the player who just moved
+        for line in LINES[WIN_LENGTH]:
+            if all(owners[r, c] == last_mover for r, c in line):
+                return last_mover
+
+        return 0
     def evaluate(self, board, reserves, player):
-        owners, sizes = top_view(board) # who owns the top piece at (r,c): 0=empty, 1 or 2=player, 3=obstacle
+        owners, sizes = self.top_view_fast(board) # who owns the top piece at (r,c): 0=empty, 1 or 2=player, 3=obstacle
         score = 0
         opp = 3 - player # player number is 1 or 2, 3 - our number is the opponent number
         for line in LINES[WIN_LENGTH]: # Loop over every possible 4 in a row line on the board
@@ -64,7 +104,7 @@ class StudentAgent(Agent):
             for c in range(4):
                 owner = owners[r, c]
                 size = sizes[r, c]
-            # large pieces
+                # large pieces
                 if owner == player and size == LARGE:
                     score += 40
                 elif owner == opp and size == LARGE:
@@ -120,7 +160,7 @@ class StudentAgent(Agent):
                 b, r = copy_state(board, reserves) # make a copy and play/try on the copy
                 execute_move(b, r, player, mv)      # b-> board, r->reserves, mv->move
                 # check if there is a move that make us immediate win
-                if check_winner(b, player) == player:
+                if self.check_winner_fast(b, player) == player:
                     return mv, 10000
                 _, val = self._minimax(b, r, player, opponent, depth-1, deadline,
                                        alpha, beta, False) # recursing, its opponent's turn 
@@ -136,7 +176,7 @@ class StudentAgent(Agent):
             for mv in moves:
                 b, r = copy_state(board, reserves)
                 execute_move(b, r, opponent, mv)
-                if check_winner(b, opponent) == opponent:
+                if self.check_winner_fast(b, opponent) == opponent:
                     return mv, -10000
                 _, val = self._minimax(b, r, player, opponent, depth-1, deadline,
                                        alpha, beta, True)
@@ -181,7 +221,7 @@ class StudentAgent(Agent):
                 break
             b, r = copy_state(board, reserves)
             execute_move(b, r, player, mv)
-            w = check_winner(b, player)
+            w = self.check_winner_fast(b, player)
             if w == player:
                 return mv
             if w == opponent:
@@ -201,7 +241,7 @@ class StudentAgent(Agent):
                     break
                 b2, r2 = copy_state(b, r)
                 execute_move(b2, r2, opponent, om)
-                if check_winner(b2, opponent) == opponent:
+                if self.check_winner_fast(b2, opponent) == opponent:
                     opp_can_win = True
                     break
             if not filter_complete:
